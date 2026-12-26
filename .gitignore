@@ -1,0 +1,20 @@
+# Virtual environments & third-party clone
+.venv_native/
+.venv_lm/
+.third_party/
+
+# Local model checkpoints, datasets, and private voice recordings
+checkpoints/
+data/
+conversations/
+*.pt
+*.pth
+*.safetensors
+*.wav
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+*.log

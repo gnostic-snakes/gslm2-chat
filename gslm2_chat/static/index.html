@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GSLM2 // CHAT — Nearfield Signal</title>
+<style>
+  :root {
+    --bg: #070809;
+    --surface: #0d0f12;
+    --surface-2: #12151a;
+    --line: #232730;
+    --line-strong: #373d4a;
+    --ink: #e5e3dd;
+    --ink-dim: #8a909c;
+    --ink-muted: #505663;
+    --aberr-r: rgba(255, 58, 92, 0.85);
+    --aberr-c: rgba(58, 240, 255, 0.85);
+    --mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Peripheral Nearfield Wire + Sample Field Canvas */
+  #fieldCanvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+  }
+
+  /* Central Protected Channel */
+  .shell {
+    position: relative;
+    z-index: 1;
+    height: 100vh;
+    max-width: 760px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    background: rgba(7, 8, 9, 0.86);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+
+  /* Header Strip */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .brand-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: var(--ink);
+  }
+
+  .brand-sub {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+
+  .telemetry-strip {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--ink-dim);
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 2px 8px;
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    background: var(--ink-muted);
+    display: inline-block;
+  }
+  .dot.ready { background: var(--ink); }
+  .dot.active {
+    background: #ffffff;
+    box-shadow: -1.5px 0 0 var(--aberr-r), 1.5px 0 0 var(--aberr-c);
+    animation: pulse 0.9s infinite ease-in-out;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  .hdr-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  button.btn {
+    background: transparent;
+    color: var(--ink-dim);
+    border: 1px solid var(--line);
+    padding: 5px 10px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, background 0.12s;
+  }
+  button.btn:hover:not(:disabled) {
+    border-color: var(--ink-dim);
+    color: var(--ink);
+    background: var(--surface-2);
+  }
+  button.btn.on {
+    border-color: var(--ink);
+    color: var(--ink);
+  }
+  button.btn:disabled {
+    opacity: 0.32;
+    cursor: not-allowed;
+  }
+
+  /* Context Meter Line */
+  .ctx-bar-wrap {
+    height: 2px;
+    background: var(--surface-2);
+    width: 100%;
+    position: relative;
+  }
+  .ctx-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--ink-dim);
+    transition: width 0.25s ease;
+  }
+
+  /* Collapsible Parameter Drawer */
+  .drawer {
+    display: none;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+    padding: 14px 18px;
+  }
+  .drawer.open { display: block; }
+
+  .param-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+  @media (max-width: 640px) {
+    .param-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    margin-bottom: 5px;
+  }
+  .field input[type="number"],
+  .field input[type="range"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 6px;
+    outline: none;
+  }
+  .field input[type="range"] {
+    padding: 0;
+    accent-color: var(--ink);
+    border: none;
+    background: transparent;
+  }
+  .field input[type="number"]:focus { border-color: var(--ink-dim); }
+
+  .drawer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .checks {
+    display: flex;
+    gap: 14px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .checks label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .checks input { accent-color: var(--ink); }
+
+  /* Conversation Channel */
+  .channel {
+    flex: 1;
+    overflow-y: auto;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
+
+  .empty-state {
+    margin: auto;
+    text-align: center;
+    max-width: 440px;
+    padding: 28px 20px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .empty-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: var(--ink);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .empty-desc {
+    color: var(--ink-dim);
+    font-size: 12px;
+    line-height: 1.65;
+  }
+  .empty-hint {
+    margin-top: 14px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    color: var(--ink-muted);
+    text-transform: uppercase;
+  }
+
+  /* Turn Pair Frame */
+  .turn-frame {
+    border: 1px solid var(--line);
+    background: var(--surface);
+  }
+
+  .turn-row {
+    padding: 11px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .turn-row + .turn-row {
+    border-top: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+
+  .turn-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .speaker-tag { color: var(--ink); font-weight: 600; }
+  .speaker-tag.user { color: var(--ink-dim); }
+  .meta-nums {
+    display: flex;
+    gap: 10px;
+    color: var(--ink-muted);
+  }
+  .badge-eot {
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    padding: 0 5px;
+    font-size: 9px;
+  }
+
+  /* Custom Crisp Waveform Player */
+  .wave-player {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .play-btn {
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .play-btn:hover { border-color: var(--ink); background: var(--bg); }
+  .wave-canvas {
+    flex: 1;
+    height: 32px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    cursor: pointer;
+    display: block;
+  }
+  .wave-time {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--ink-dim);
+    min-width: 44px;
+    text-align: right;
+  }
+
+  /* Bottom Transmit Deck */
+  .deck {
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+    padding: 12px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .deck-meter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  #liveScope {
+    flex: 1;
+    height: 26px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    display: block;
+  }
+
+  .deck-status {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--ink-dim);
+    text-transform: uppercase;
+    min-width: 170px;
+    text-align: right;
+  }
+  .deck-status.aberr {
+    color: #ffffff;
+    text-shadow: -0.9px 0 0 var(--aberr-r), 0.9px 0 0 var(--aberr-c);
+  }
+
+  .deck-controls {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  #recordBtn {
+    flex: 1;
+    height: 40px;
+    background: var(--surface-2);
+    border: 1px solid var(--line-strong);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+  }
+  #recordBtn:hover:not(:disabled) {
+    border-color: var(--ink);
+    background: #191d24;
+  }
+  #recordBtn.recording {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: #ffffff;
+    box-shadow: -1.5px 0 0 var(--aberr-r), 1.5px 0 0 var(--aberr-c);
+  }
+  #recordBtn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .deck-sub-btn {
+    height: 40px;
+    padding: 0 12px;
+    background: transparent;
+    border: 1px solid var(--line);
+    color: var(--ink-dim);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  .deck-sub-btn:hover:not(:disabled) { border-color: var(--ink-dim); color: var(--ink); }
+  .deck-sub-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  .error-banner {
+    display: none;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--line-strong);
+    background: #151012;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 11px;
+  }
+  .error-banner.show { display: block; }
+</style>
+</head>
+<body>
+<canvas id="fieldCanvas"></canvas>
+
+<div class="shell">
+  <header>
+    <div class="brand">
+      <span class="brand-title">GSLM2 // CHAT</span>
+      <span class="brand-sub" id="modeTag">SPEECH-ONLY</span>
+    </div>
+    <div class="telemetry-strip">
+      <span id="ctxLabel">CTX 0 / 4095</span>
+      <span id="vramLabel">--</span>
+      <span class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">BOOTING</span></span>
+    </div>
+    <div class="hdr-actions">
+      <button class="btn on" id="autoplayBtn" title="Auto-play AI responses">AUTOPLAY</button>
+      <button class="btn" id="paramsBtn">PARAMS</button>
+    </div>
+  </header>
+
+  <div class="ctx-bar-wrap"><div class="ctx-bar-fill" id="ctxBar"></div></div>
+  <div class="error-banner" id="errorBanner"></div>
+
+  <div class="drawer" id="paramDrawer">
+    <div class="param-grid">
+      <div class="field">
+        <label><span>TEMP</span><span id="valTemp">1.05</span></label>
+        <input type="range" id="inTemp" min="0.50" max="1.45" step="0.05" value="1.05">
+      </div>
+      <div class="field">
+        <label><span>TOP-P</span><span id="valTopP">0.90</span></label>
+        <input type="range" id="inTopP" min="0.50" max="1.00" step="0.02" value="0.90">
+      </div>
+      <div class="field">
+        <label><span>MAX STEPS</span><span id="valSteps">240</span></label>
+        <input type="range" id="inSteps" min="60" max="420" step="20" value="240">
+      </div>
+      <div class="field">
+        <label><span>SEED (-1 AUTO)</span></label>
+        <input type="number" id="inSeed" value="-1" step="1">
+      </div>
+    </div>
+    <div class="drawer-footer">
+      <div class="checks">
+        <label><input type="checkbox" id="inTrim" checked> TRIM SILENCE</label>
+        <label><input type="checkbox" id="inSnap"> PAUSE SNAP</label>
+      </div>
+      <div class="hdr-actions">
+        <button class="btn" id="retryBtn" disabled>RETRY LAST</button>
+        <button class="btn" id="undoBtn" disabled>UNDO</button>
+        <button class="btn" id="resetBtn">NEW CHANNEL</button>
+        <button class="btn" id="exportBtn" disabled>EXPORT WAV</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="channel" id="channel">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-title" id="emptyTitle">INITIALIZING NEARFIELD ENGINE</div>
+      <div class="empty-desc" id="emptyDesc">
+        Loading SpidR 2.0 speech tokenizer, Duration + HiFi-GAN vocoder on CPU, and GSLM2-6.5B multi-stream language model on GPU. No text, no ASR, no TTS — pure speech-to-speech continuation.
+      </div>
+      <div class="empty-hint">CLICK TRANSMIT OR PRESS [SPACE] TO SPEAK · DROP WAV/MP3 TO UPLOAD</div>
+    </div>
+  </main>
+
+  <footer class="deck">
+    <div class="deck-meter-row">
+      <canvas id="liveScope" width="520" height="26"></canvas>
+      <div class="deck-status" id="deckStatus">STANDBY</div>
+    </div>
+    <div class="deck-controls">
+      <button id="recordBtn" disabled>WAIT FOR SIGNAL...</button>
+      <input type="file" id="fileInput" accept="audio/*" hidden>
+      <button class="deck-sub-btn" id="uploadBtn" disabled title="Upload an audio clip as your turn">FILE</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+(() => {
+  // ---------------- Nearfield Peripheral Field Canvas ----------------
+  const fieldCanvas = document.getElementById("fieldCanvas");
+  const fctx = fieldCanvas.getContext("2d");
+  let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+  let fieldEnergy = 0;      // 0 = calm monochrome idle, 1 = active recording/generation
+  let targetEnergy = 0;
+  let micRms = 0;
+
+  const stars = Array.from({ length: 120 }, (_, i) => ({
+    side: i % 2 === 0 ? -1 : 1,
+    u: Math.random(),
+    v: Math.random(),
+    r: 0.6 + Math.random() * 1.1,
+    speed: 0.00018 + Math.random() * 0.00035,
+    phase: Math.random() * Math.PI * 2,
+  }));
+
+  function resizeField() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    fieldCanvas.width = Math.floor(W * DPR);
+    fieldCanvas.height = Math.floor(H * DPR);
+    fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", resizeField);
+  resizeField();
+
+  function drawWireArcs(t, dx, stroke, lw) {
+    const channelHalf = Math.min(380, W * 0.45);
+    const marginW = Math.max(0, (W - channelHalf * 2) / 2);
+    if (marginW < 36) return;
+
+    fctx.strokeStyle = stroke;
+    fctx.lineWidth = lw;
+    const count = 9;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < count; i++) {
+        const frac = (i + 0.5) / count;
+        const baseX = side === -1 ? marginW * frac : W - marginW * frac;
+        const drift = Math.sin(t * 0.00035 + i * 0.9 + side) * (8 + fieldEnergy * 16 + micRms * 26);
+        fctx.beginPath();
+        for (let y = -20; y <= H + 20; y += 36) {
+          const ny = y / H;
+          const bend = Math.sin(ny * Math.PI * 1.6 + t * 0.00045 + i * 0.65) * (14 + frac * 22);
+          const x = baseX + drift + bend * side + dx;
+          if (y === -20) fctx.moveTo(x, y);
+          else fctx.lineTo(x, y);
+        }
+        fctx.stroke();
+      }
+    }
+  }
+
+  function renderField(t) {
+    fieldEnergy += (targetEnergy - fieldEnergy) * 0.08;
+    fctx.clearRect(0, 0, W, H);
+
+    // Base monochrome wirefield
+    drawWireArcs(t, 0, `rgba(218, 222, 230, ${0.055 + fieldEnergy * 0.055})`, 1);
+
+    // Causal chromatic aberration ONLY when actively recording or generating
+    if (fieldEnergy > 0.04) {
+      const split = (0.9 + micRms * 1.8) * fieldEnergy;
+      drawWireArcs(t, -split, `rgba(255, 58, 92, ${0.22 * fieldEnergy})`, 0.9);
+      drawWireArcs(t, +split, `rgba(58, 240, 255, ${0.22 * fieldEnergy})`, 0.9);
+    }
+
+    // Dotted sample / star field in peripheral margins
+    const channelHalf = Math.min(380, W * 0.45);
+    const marginW = Math.max(0, (W - channelHalf * 2) / 2);
+    if (marginW >= 30) {
+      for (const s of stars) {
+        s.v = (s.v + s.speed * (1 + fieldEnergy * 2.5)) % 1;
+        const x = s.side === -1
+          ? marginW * (0.08 + s.u * 0.86)
+          : W - marginW * (0.08 + s.u * 0.86);
+        const y = s.v * H;
+        const alpha = 0.14 + 0.12 * Math.sin(t * 0.001 + s.phase) + fieldEnergy * 0.16;
+        fctx.fillStyle = `rgba(229, 227, 221, ${alpha})`;
+        fctx.fillRect(x, y, s.r, s.r);
+      }
+    }
+    requestAnimationFrame(renderField);
+  }
+  requestAnimationFrame(renderField);
+
+  // ---------------- Live Oscilloscope Bar ----------------
+  const liveScope = document.getElementById("liveScope");
+  const sctx = liveScope.getContext("2d");
+  const scopeBuf = new Float32Array(128);
+
+  function drawScope(samples, active) {
+    const sw = liveScope.width, sh = liveScope.height;
+    sctx.clearRect(0, 0, sw, sh);
+    sctx.strokeStyle = "rgba(130, 136, 148, 0.25)";
+    sctx.lineWidth = 1;
+    sctx.beginPath();
+    sctx.moveTo(0, sh / 2);
+    sctx.lineTo(sw, sh / 2);
+    sctx.stroke();
+
+    const drawLine = (dx, color) => {
+      sctx.strokeStyle = color;
+      sctx.lineWidth = 1.1;
+      sctx.beginPath();
+      for (let i = 0; i < samples.length; i++) {
+        const x = (i / (samples.length - 1)) * sw + dx;
+        const y = sh / 2 - samples[i] * (sh * 0.44);
+        if (i === 0) sctx.moveTo(x, y);
+        else sctx.lineTo(x, y);
+      }
+      sctx.stroke();
+    };
+
+    if (active) {
+      drawLine(-1.1, "rgba(255, 58, 92, 0.72)");
+      drawLine(+1.1, "rgba(58, 240, 255, 0.72)");
+      drawLine(0, "#f2f0ea");
+    } else {
+      drawLine(0, "rgba(229, 227, 221, 0.45)");
+    }
+  }
+  drawScope(scopeBuf, false);
+
+  // ---------------- UI Elements & App State ----------------
+  const $ = (id) => document.getElementById(id);
+  const statusDot = $("statusDot");
+  const statusText = $("statusText");
+  const modeTag = $("modeTag");
+  const ctxLabel = $("ctxLabel");
+  const vramLabel = $("vramLabel");
+  const ctxBar = $("ctxBar");
+  const errorBanner = $("errorBanner");
+  const channel = $("channel");
+  const emptyState = $("emptyState");
+  const emptyTitle = $("emptyTitle");
+  const emptyDesc = $("emptyDesc");
+  const recordBtn = $("recordBtn");
+  const uploadBtn = $("uploadBtn");
+  const fileInput = $("fileInput");
+  const deckStatus = $("deckStatus");
+  const retryBtn = $("retryBtn");
+  const undoBtn = $("undoBtn");
+  const resetBtn = $("resetBtn");
+  const exportBtn = $("exportBtn");
+  const autoplayBtn = $("autoplayBtn");
+  const paramsBtn = $("paramsBtn");
+  const paramDrawer = $("paramDrawer");
+
+  let appStatus = null;
+  let autoplay = true;
+  let isRecording = false;
+  let isSending = false;
+  let renderedTurnKeys = new Set();
+  let activeAudio = null;
+  let audioCtx = null;
+
+  function showError(msg) {
+    if (!msg) {
+      errorBanner.classList.remove("show");
+      errorBanner.textContent = "";
+      return;
+    }
+    errorBanner.textContent = "ERROR // " + msg;
+    errorBanner.classList.add("show");
+  }
+
+  autoplayBtn.onclick = () => {
+    autoplay = !autoplay;
+    autoplayBtn.classList.toggle("on", autoplay);
+  };
+  paramsBtn.onclick = () => {
+    paramDrawer.classList.toggle("open");
+    paramsBtn.classList.toggle("on", paramDrawer.classList.contains("open"));
+  };
+
+  // ---------------- Settings Sync ----------------
+  let settingsTimer = null;
+  function pushSettings() {
+    clearTimeout(settingsTimer);
+    settingsTimer = setTimeout(async () => {
+      const payload = {
+        temperature: parseFloat($("inTemp").value),
+        top_p: parseFloat($("inTopP").value),
+        steps: parseInt($("inSteps").value, 10),
+        seed: parseInt($("inSeed").value, 10),
+        trim_silence: $("inTrim").checked,
+        snap_to_pause: $("inSnap").checked,
+      };
+      await fetch("/api/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    }, 150);
+  }
+  $("inTemp").oninput = (e) => { $("valTemp").textContent = parseFloat(e.target.value).toFixed(2); pushSettings(); };
+  $("inTopP").oninput = (e) => { $("valTopP").textContent = parseFloat(e.target.value).toFixed(2); pushSettings(); };
+  $("inSteps").oninput = (e) => { $("valSteps").textContent = e.target.value; pushSettings(); };
+  $("inSeed").onchange = pushSettings;
+  $("inTrim").onchange = pushSettings;
+  $("inSnap").onchange = pushSettings;
+
+  // ---------------- Waveform Audio Player ----------------
+  async function attachWaveform(canvas, url, btn, timeEl, shouldAutoplay) {
+    const audio = new Audio(url + "?t=" + Date.now());
+    let peaks = new Float32Array(96).fill(0.08);
+    let playing = false;
+
+    function drawWave(progress) {
+      const cw = canvas.width, ch = canvas.height;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, cw, ch);
+      const barW = cw / peaks.length;
+      const splitX = progress * cw;
+      for (let i = 0; i < peaks.length; i++) {
+        const x = i * barW;
+        const h = Math.max(2, peaks[i] * (ch - 4));
+        const y = (ch - h) / 2;
+        ctx.fillStyle = x <= splitX ? "#e5e3dd" : "#3a404c";
+        ctx.fillRect(x + 0.5, y, Math.max(1, barW - 1.5), h);
+      }
+    }
+
+    drawWave(0);
+
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const resp = await fetch(url);
+      const buf = await resp.arrayBuffer();
+      const decoded = await audioCtx.decodeAudioData(buf);
+      const chData = decoded.getChannelData(0);
+      const block = Math.max(1, Math.floor(chData.length / peaks.length));
+      let maxP = 0.01;
+      for (let i = 0; i < peaks.length; i++) {
+        let sum = 0;
+        const start = i * block;
+        const end = Math.min(chData.length, start + block);
+        for (let j = start; j < end; j++) sum += Math.abs(chData[j]);
+        peaks[i] = sum / Math.max(1, end - start);
+        if (peaks[i] > maxP) maxP = peaks[i];
+      }
+      for (let i = 0; i < peaks.length; i++) peaks[i] /= maxP;
+      drawWave(0);
+    } catch (_) {}
+
+    function tick() {
+      if (!playing) return;
+      const p = audio.duration ? audio.currentTime / audio.duration : 0;
+      drawWave(p);
+      timeEl.textContent = audio.currentTime.toFixed(1) + "s";
+      requestAnimationFrame(tick);
+    }
+
+    function stopCurrent() {
+      if (activeAudio && activeAudio !== audio) {
+        activeAudio.pause();
+        activeAudio.currentTime = 0;
+      }
+      activeAudio = audio;
+    }
+
+    btn.onclick = () => {
+      if (playing) {
+        audio.pause();
+      } else {
+        stopCurrent();
+        audio.play().catch(() => {});
+      }
+    };
+
+    canvas.onclick = (e) => {
+      if (!audio.duration) return;
+      const rect = canvas.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      audio.currentTime = frac * audio.duration;
+      drawWave(frac);
+    };
+
+    audio.onplay = () => { playing = true; btn.textContent = "||"; tick(); };
+    audio.onpause = () => { playing = false; btn.textContent = ">"; };
+    audio.onended = () => {
+      playing = false;
+      btn.textContent = ">";
+      drawWave(0);
+      timeEl.textContent = (audio.duration || 0).toFixed(1) + "s";
+    };
+
+    if (shouldAutoplay) {
+      stopCurrent();
+      audio.play().catch(() => {});
+    }
+  }
+
+  function renderTurns(turns, autoplayNewest) {
+    if (!turns || turns.length === 0) {
+      renderedTurnKeys.clear();
+      channel.innerHTML = "";
+      channel.appendChild(emptyState);
+      return;
+    }
+    if (emptyState.parentNode) emptyState.remove();
+
+    const sig = turns.map((t) => `${t.turn}:${t.seed}:${t.ai_steps}`).join("|");
+    if (channel.dataset.sig === sig) return;
+    channel.dataset.sig = sig;
+    channel.innerHTML = "";
+
+    turns.forEach((t, idx) => {
+      const isLast = idx === turns.length - 1;
+      const frame = document.createElement("div");
+      frame.className = "turn-frame";
+      frame.innerHTML = `
+        <div class="turn-row">
+          <div class="turn-meta">
+            <span class="speaker-tag user">TURN ${String(t.turn).padStart(2, "0")} // USER</span>
+            <div class="meta-nums">
+              <span>${t.user_steps} STEPS</span>
+              <span>ENC ${t.encode_s.toFixed(2)}s</span>
+            </div>
+          </div>
+          <div class="wave-player">
+            <button class="play-btn" data-role="u-play">&gt;</button>
+            <canvas class="wave-canvas" width="520" height="32" data-role="u-wave"></canvas>
+            <span class="wave-time" data-role="u-time">${t.user_duration_s.toFixed(1)}s</span>
+          </div>
+        </div>
+        <div class="turn-row">
+          <div class="turn-meta">
+            <span class="speaker-tag">TURN ${String(t.turn).padStart(2, "0")} // GSLM2</span>
+            <div class="meta-nums">
+              <span class="badge-eot">${t.hit_eot ? "&lt;|EOT|&gt;" : "MAX"}</span>
+              <span>${t.ai_steps} STEPS</span>
+              <span>${t.generate_s.toFixed(1)}s (${t.steps_per_sec} ST/S)</span>
+              <span>SEED ${t.seed}</span>
+            </div>
+          </div>
+          <div class="wave-player">
+            <button class="play-btn" data-role="a-play">&gt;</button>
+            <canvas class="wave-canvas" width="520" height="32" data-role="a-wave"></canvas>
+            <span class="wave-time" data-role="a-time">${t.ai_duration_s.toFixed(1)}s</span>
+          </div>
+        </div>
+      `;
+      channel.appendChild(frame);
+      attachWaveform(
+        frame.querySelector('[data-role="u-wave"]'),
+        t.user_audio_url,
+        frame.querySelector('[data-role="u-play"]'),
+        frame.querySelector('[data-role="u-time"]'),
+        false
+      );
+      attachWaveform(
+        frame.querySelector('[data-role="a-wave"]'),
+        t.ai_audio_url,
+        frame.querySelector('[data-role="a-play"]'),
+        frame.querySelector('[data-role="a-time"]'),
+        Boolean(autoplayNewest && isLast && autoplay)
+      );
+    });
+    channel.scrollTop = channel.scrollHeight;
+  }
+
+  // ---------------- Status Polling ----------------
+  let settingsHydrated = false;
+  function applyStatus(st, autoplayNewest = false) {
+    appStatus = st;
+    modeTag.textContent = st.chat_mode ? "6.5B-CHAT // SFT" : "6.5B-BASE";
+    ctxLabel.textContent = `CTX ${st.context_steps} / ${st.max_context_steps}`;
+    const pct = Math.min(100, (st.context_steps / Math.max(1, st.max_context_steps)) * 100);
+    ctxBar.style.width = pct.toFixed(1) + "%";
+    vramLabel.textContent = st.vram_alloc_mb ? `VRAM ${(st.vram_alloc_mb / 1024).toFixed(1)}G` : st.device.toUpperCase();
+
+    if (st.boot_error) {
+      showError(st.boot_error);
+      statusText.textContent = "BOOT ERROR";
+      statusDot.className = "dot";
+      emptyTitle.textContent = "ENGINE BOOT FAILED";
+      emptyDesc.textContent = st.boot_error;
+      return;
+    }
+
+    if (!settingsHydrated && st.ready && st.settings) {
+      settingsHydrated = true;
+      $("inTemp").value = st.settings.temperature;
+      $("valTemp").textContent = Number(st.settings.temperature).toFixed(2);
+      $("inTopP").value = st.settings.top_p;
+      $("valTopP").textContent = Number(st.settings.top_p).toFixed(2);
+      $("inSteps").value = st.settings.steps;
+      $("valSteps").textContent = st.settings.steps;
+      $("inSeed").value = st.settings.seed;
+      $("inTrim").checked = Boolean(st.settings.trim_silence);
+      $("inSnap").checked = Boolean(st.settings.snap_to_pause);
+    }
+
+    const active = isRecording || isSending || st.busy;
+    targetEnergy = active ? 1.0 : 0.0;
+
+    if (!st.ready) {
+      statusText.textContent = st.boot_stage;
+      statusDot.className = "dot active";
+      recordBtn.disabled = true;
+      uploadBtn.disabled = true;
+      recordBtn.textContent = st.boot_stage + "...";
+      deckStatus.textContent = "LOADING WEIGHTS";
+      deckStatus.classList.add("aberr");
+    } else if (isRecording) {
+      statusText.textContent = "CAPTURING MIC";
+      statusDot.className = "dot active";
+      deckStatus.textContent = "TRANSMITTING AUDIO";
+      deckStatus.classList.add("aberr");
+    } else if (isSending || st.busy) {
+      statusText.textContent = st.busy_stage || "GENERATING";
+      statusDot.className = "dot active";
+      recordBtn.disabled = true;
+      uploadBtn.disabled = true;
+      recordBtn.textContent = (st.busy_stage || "GENERATING") + "...";
+      deckStatus.textContent = st.busy_stage || "PROCESSING SIGNAL";
+      deckStatus.classList.add("aberr");
+    } else {
+      statusText.textContent = "READY";
+      statusDot.className = "dot ready";
+      recordBtn.disabled = false;
+      uploadBtn.disabled = false;
+      recordBtn.textContent = "TRANSMIT [SPACE]";
+      deckStatus.textContent = "CHANNEL OPEN";
+      deckStatus.classList.remove("aberr");
+      emptyTitle.textContent = "CHANNEL OPEN // NEARFIELD READY";
+      emptyDesc.textContent = "Press TRANSMIT (or Space) to speak directly to GSLM2. Your voice is tokenized on CPU via SpidR 2.0 and continued directly in speech space on GPU.";
+    }
+
+    const hasTurns = st.turns && st.turns.length > 0;
+    retryBtn.disabled = !st.ready || active || !hasTurns;
+    undoBtn.disabled = !st.ready || active || !hasTurns;
+    exportBtn.disabled = !st.has_conversation_wav;
+    renderTurns(st.turns, autoplayNewest);
+  }
+
+  async function pollStatus() {
+    try {
+      const r = await fetch("/api/status");
+      if (r.ok) applyStatus(await r.json(), false);
+    } catch (_) {}
+    setTimeout(pollStatus, appStatus && appStatus.ready && !isSending ? 2500 : 800);
+  }
+  pollStatus();
+
+  // ---------------- Pure PCM WAV Browser Recorder ----------------
+  let mediaStream = null;
+  let recCtx = null;
+  let recSource = null;
+  let recNode = null;
+  let recChunks = [];
+  let recSampleRate = 48000;
+
+  function encodeWavPcm16(chunks, sampleRate) {
+    let totalLen = 0;
+    for (const c of chunks) totalLen += c.length;
+    const pcm = new Int16Array(totalLen);
+    let offset = 0;
+    for (const c of chunks) {
+      for (let i = 0; i < c.length; i++) {
+        const s = Math.max(-1, Math.min(1, c[i]));
+        pcm[offset++] = s < 0 ? s * 0x8000 : s * 0x7fff;
+      }
+    }
+    const buf = new ArrayBuffer(44 + pcm.byteLength);
+    const view = new DataView(buf);
+    const str = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+    str(0, "RIFF");
+    view.setUint32(4, 36 + pcm.byteLength, true);
+    str(8, "WAVE");
+    str(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    str(36, "data");
+    view.setUint32(40, pcm.byteLength, true);
+    new Int16Array(buf, 44).set(pcm);
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  async function startRecording() {
+    showError("");
+    if (activeAudio) activeAudio.pause();
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
+      });
+      recCtx = new (window.AudioContext || window.webkitAudioContext)();
+      recSampleRate = recCtx.sampleRate;
+      recSource = recCtx.createMediaStreamSource(mediaStream);
+      recNode = recCtx.createScriptProcessor(2048, 1, 1);
+      recChunks = [];
+      recNode.onaudioprocess = (ev) => {
+        if (!isRecording) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        recChunks.push(new Float32Array(input));
+        let sum = 0;
+        const step = Math.max(1, Math.floor(input.length / scopeBuf.length));
+        for (let i = 0; i < scopeBuf.length; i++) {
+          const v = input[Math.min(input.length - 1, i * step)];
+          scopeBuf[i] = v;
+          sum += v * v;
+        }
+        micRms = Math.min(1, Math.sqrt(sum / scopeBuf.length) * 4.5);
+        drawScope(scopeBuf, true);
+      };
+      recSource.connect(recNode);
+      recNode.connect(recCtx.destination);
+      isRecording = true;
+      recordBtn.classList.add("recording");
+      recordBtn.textContent = "STOP & SEND [SPACE]";
+      if (appStatus) applyStatus(appStatus, false);
+    } catch (err) {
+      showError("Microphone access denied or unavailable: " + err.message);
+    }
+  }
+
+  async function stopRecordingAndSend() {
+    isRecording = false;
+    micRms = 0;
+    recordBtn.classList.remove("recording");
+    scopeBuf.fill(0);
+    drawScope(scopeBuf, false);
+
+    try {
+      if (recNode) recNode.disconnect();
+      if (recSource) recSource.disconnect();
+      if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
+      if (recCtx) await recCtx.close();
+    } catch (_) {}
+
+    const blob = encodeWavPcm16(recChunks, recSampleRate);
+    recChunks = [];
+    if (blob.size < 4000) {
+      showError("Recording too short — speak for at least 0.4 seconds.");
+      if (appStatus) applyStatus(appStatus, false);
+      return;
+    }
+    await uploadAudioBlob(blob, "mic_turn.wav");
+  }
+
+  async function uploadAudioBlob(blob, filename) {
+    showError("");
+    isSending = true;
+    targetEnergy = 1.0;
+    if (appStatus) applyStatus(appStatus, false);
+
+    // Subtle animated generation wave while GPU runs
+    let animActive = true;
+    let phase = 0;
+    function genWaveAnim() {
+      if (!animActive) return;
+      phase += 0.16;
+      for (let i = 0; i < scopeBuf.length; i++) {
+        scopeBuf[i] = Math.sin(i * 0.22 + phase) * 0.22 * Math.sin((i / scopeBuf.length) * Math.PI);
+      }
+      drawScope(scopeBuf, true);
+      requestAnimationFrame(genWaveAnim);
+    }
+    genWaveAnim();
+
+    try {
+      const fd = new FormData();
+      fd.append("audio", blob, filename);
+      const r = await fetch("/api/turn", { method: "POST", body: fd });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "Turn failed");
+      animActive = false;
+      isSending = false;
+      scopeBuf.fill(0);
+      drawScope(scopeBuf, false);
+      applyStatus(data.status, true);
+    } catch (err) {
+      animActive = false;
+      isSending = false;
+      scopeBuf.fill(0);
+      drawScope(scopeBuf, false);
+      showError(err.message);
+      if (appStatus) applyStatus(appStatus, false);
+    }
+  }
+
+  recordBtn.onclick = () => {
+    if (isRecording) stopRecordingAndSend();
+    else startRecording();
+  };
+
+  uploadBtn.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const f = fileInput.files && fileInput.files[0];
+    fileInput.value = "";
+    if (f) await uploadAudioBlob(f, f.name);
+  };
+
+  // Drag-and-drop audio anywhere on the shell
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    if (!appStatus || !appStatus.ready || isSending || isRecording) return;
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) await uploadAudioBlob(f, f.name);
+  });
+
+  // Spacebar shortcut (when not focused in an input)
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && document.activeElement.tagName !== "INPUT") {
+      e.preventDefault();
+      if (!recordBtn.disabled) recordBtn.click();
+    }
+  });
+
+  // ---------------- Session Actions ----------------
+  retryBtn.onclick = async () => {
+    showError("");
+    isSending = true;
+    if (appStatus) applyStatus(appStatus, false);
+    try {
+      const r = await fetch("/api/retry", { method: "POST" });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || "Retry failed");
+      isSending = false;
+      applyStatus(data.status, true);
+    } catch (err) {
+      isSending = false;
+      showError(err.message);
+      if (appStatus) applyStatus(appStatus, false);
+    }
+  };
+
+  undoBtn.onclick = async () => {
+    const r = await fetch("/api/undo", { method: "POST" });
+    if (r.ok) applyStatus((await r.json()).status, false);
+  };
+
+  resetBtn.onclick = async () => {
+    const r = await fetch("/api/reset", { method: "POST" });
+    if (r.ok) {
+      channel.dataset.sig = "";
+      applyStatus((await r.json()).status, false);
+    }
+  };
+
+  exportBtn.onclick = () => {
+    if (appStatus && appStatus.session_id) {
+      window.location.href = `/api/conversation/${appStatus.session_id}`;
+    }
+  };
+})();
+</script>
+</body>
+</html>

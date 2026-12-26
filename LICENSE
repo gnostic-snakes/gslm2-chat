@@ -1,0 +1,22 @@
+Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)
+
+Copyright (c) 2026 Wren & Gemini 4 Neon
+
+This work is licensed under the Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+International License. To view a copy of this license, visit:
+
+  https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+
+Summary:
+- Attribution: You must give appropriate credit, provide a link to the license, and indicate
+  if changes were made.
+- NonCommercial: You may not use the material or trained weights for commercial purposes
+  (inherited from Meta FAIR's facebook/gslm2-6.5b CC BY-NC 4.0 license).
+- ShareAlike: If you remix, transform, or build upon the material, you must distribute your
+  contributions under the same license (inherited from DailyTalk's CC BY-SA 4.0 license).
+
+Upstream Attributions:
+- Meta FAIR GSLM2 (facebook/gslm2-6.5b, facebook/spidr-2.0, duration predictor, vocoder):
+  https://github.com/facebookresearch/gslm2 — CC BY-NC 4.0
+- DailyTalk Dataset (eustlb/dailytalk):
+  Lee et al., Interspeech 2023 — CC BY-SA 4.0
