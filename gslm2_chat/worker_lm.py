@@ -302,6 +302,8 @@ def main() -> None:
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                 _send({"ok": False, "error": str(exc)})
+    except KeyboardInterrupt:
+        pass
     finally:
         del loaded
         gc.collect()
@@ -311,4 +313,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass

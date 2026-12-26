@@ -175,142 +175,148 @@ def main() -> None:
     _log(f"Ready in {load_sec:.2f}s (CPU-only, 0 MiB VRAM).")
     _send({"ready": True, "load_seconds": round(load_sec, 2)})
 
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-            cmd = req.get("cmd")
+    try:
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+                cmd = req.get("cmd")
 
-            if cmd == "shutdown":
-                _send({"ok": True, "cmd": "shutdown"})
-                break
+                if cmd == "shutdown":
+                    _send({"ok": True, "cmd": "shutdown"})
+                    break
 
-            elif cmd == "encode":
-                t1 = time.time()
-                audio_path = Path(req["audio_path"])
-                out_wav = Path(req["out_wav"])
-                trim_silence = bool(req.get("trim_silence", True))
-                pad_end_sec = float(req.get("pad_end_sec", 0.22))
+                elif cmd == "encode":
+                    t1 = time.time()
+                    audio_path = Path(req["audio_path"])
+                    out_wav = Path(req["out_wav"])
+                    trim_silence = bool(req.get("trim_silence", True))
+                    pad_end_sec = float(req.get("pad_end_sec", 0.22))
 
-                data = load_as_16k_mono(audio_path, out_wav, trim_silence=trim_silence, pad_end_sec=pad_end_sec)
-                duration_sec = len(data) / SAMPLE_RATE
-                if duration_sec < 0.2:
-                    raise ValueError(f"Recording is too short ({duration_sec:.2f}s). Speak for at least 0.3s.")
+                    data = load_as_16k_mono(audio_path, out_wav, trim_silence=trim_silence, pad_end_sec=pad_end_sec)
+                    duration_sec = len(data) / SAMPLE_RATE
+                    if duration_sec < 0.2:
+                        raise ValueError(f"Recording is too short ({duration_sec:.2f}s). Speak for at least 0.3s.")
 
-                waveform = torch.from_numpy(data)
-                norm_wav = normalize_waveform(waveform.unsqueeze(0)).to(device)
-                lengths = torch.tensor([norm_wav.shape[1]], dtype=torch.long, device=device)
-                c_lens = conv_length(conv_cfg, lengths)
-                attn_mask = build_attention_mask(c_lens)
-                onehots = spidr.get_codebooks(norm_wav, attention_mask=attn_mask, layers=LAYERS, onehot=True)
+                    waveform = torch.from_numpy(data)
+                    norm_wav = normalize_waveform(waveform.unsqueeze(0)).to(device)
+                    lengths = torch.tensor([norm_wav.shape[1]], dtype=torch.long, device=device)
+                    c_lens = conv_length(conv_cfg, lengths)
+                    attn_mask = build_attention_mask(c_lens)
+                    onehots = spidr.get_codebooks(norm_wav, attention_mask=attn_mask, layers=LAYERS, onehot=True)
 
-                frame_count = int(c_lens[0].item())
-                full_streams: list[list[int]] = []
-                for layer in LAYERS:
-                    codes = onehots[layer - 1].argmax(dim=-1)
-                    if codes.ndim == 2:
-                        codes = codes[0]
-                    full_streams.append(codes[:frame_count].tolist())
+                    frame_count = int(c_lens[0].item())
+                    full_streams: list[list[int]] = []
+                    for layer in LAYERS:
+                        codes = onehots[layer - 1].argmax(dim=-1)
+                        if codes.ndim == 2:
+                            codes = codes[0]
+                        full_streams.append(codes[:frame_count].tolist())
 
-                dedup_streams, dedup_durs = cross_stream_run_length_encode(full_streams)
-                elapsed = time.time() - t1
-                _log(f"Encoded {duration_sec:.2f}s -> {len(dedup_streams[0])} dedup steps in {elapsed:.2f}s.")
-                _send(
-                    {
-                        "ok": True,
-                        "cmd": "encode",
-                        "duration_seconds": round(duration_sec, 3),
-                        "prompt_frames": frame_count,
-                        "dedup_len": len(dedup_streams[0]),
-                        "full_streams": full_streams,
-                        "dedup_streams": dedup_streams,
-                        "dedup_durations": dedup_durs,
-                        "out_wav": str(out_wav),
-                        "elapsed_seconds": round(elapsed, 3),
-                    }
-                )
+                    dedup_streams, dedup_durs = cross_stream_run_length_encode(full_streams)
+                    elapsed = time.time() - t1
+                    _log(f"Encoded {duration_sec:.2f}s -> {len(dedup_streams[0])} dedup steps in {elapsed:.2f}s.")
+                    _send(
+                        {
+                            "ok": True,
+                            "cmd": "encode",
+                            "duration_seconds": round(duration_sec, 3),
+                            "prompt_frames": frame_count,
+                            "dedup_len": len(dedup_streams[0]),
+                            "full_streams": full_streams,
+                            "dedup_streams": dedup_streams,
+                            "dedup_durations": dedup_durs,
+                            "out_wav": str(out_wav),
+                            "elapsed_seconds": round(elapsed, 3),
+                        }
+                    )
 
-            elif cmd == "vocode":
-                t1 = time.time()
-                context_dedup: list[list[int]] = req["context_dedup"]
-                context_full: list[list[int]] = req["context_full"]
-                reply_dedup: list[list[int]] = req["reply_dedup"]
-                out_wav = Path(req["out_wav"])
-                max_seconds = float(req.get("max_seconds", 15.0))
-                snap_to_pause = bool(req.get("snap_to_pause", True))
+                elif cmd == "vocode":
+                    t1 = time.time()
+                    context_dedup: list[list[int]] = req["context_dedup"]
+                    context_full: list[list[int]] = req["context_full"]
+                    reply_dedup: list[list[int]] = req["reply_dedup"]
+                    out_wav = Path(req["out_wav"])
+                    max_seconds = float(req.get("max_seconds", 15.0))
+                    snap_to_pause = bool(req.get("snap_to_pause", True))
 
-                ctx_dedup_tail = [s[-400:] for s in context_dedup]
-                ctx_dedup_len = len(ctx_dedup_tail[0])
-                combined_dedup = [ctx_dedup_tail[i] + reply_dedup[i] for i in range(6)]
-                all_durs = predict_durations(predictor, combined_dedup, log_duration=log_duration)
-                reply_durs = all_durs[ctx_dedup_len:]
+                    ctx_dedup_tail = [s[-400:] for s in context_dedup]
+                    ctx_dedup_len = len(ctx_dedup_tail[0])
+                    combined_dedup = [ctx_dedup_tail[i] + reply_dedup[i] for i in range(6)]
+                    all_durs = predict_durations(predictor, combined_dedup, log_duration=log_duration)
+                    reply_durs = all_durs[ctx_dedup_len:]
 
-                max_frames = max(10, int(max_seconds * 1.25 / 0.02))
-                cum_frames = 0
-                keep_steps = len(reply_durs)
-                for i, d in enumerate(reply_durs):
-                    cum_frames += int(d)
-                    if cum_frames >= max_frames:
-                        keep_steps = i + 1
-                        break
-                reply_dedup_trimmed = [s[:keep_steps] for s in reply_dedup]
-                reply_durs_trimmed = reply_durs[:keep_steps]
-                reply_expanded = expand_streams(reply_dedup_trimmed, reply_durs_trimmed)
+                    max_frames = max(10, int(max_seconds * 1.25 / 0.02))
+                    cum_frames = 0
+                    keep_steps = len(reply_durs)
+                    for i, d in enumerate(reply_durs):
+                        cum_frames += int(d)
+                        if cum_frames >= max_frames:
+                            keep_steps = i + 1
+                            break
+                    reply_dedup_trimmed = [s[:keep_steps] for s in reply_dedup]
+                    reply_durs_trimmed = reply_durs[:keep_steps]
+                    reply_expanded = expand_streams(reply_dedup_trimmed, reply_durs_trimmed)
 
-                ctx_full_tail = [s[-150:] for s in context_full]
-                ctx_full_len = len(ctx_full_tail[0])
-                full_streams = [ctx_full_tail[i] + reply_expanded[i] for i in range(6)]
+                    ctx_full_tail = [s[-150:] for s in context_full]
+                    ctx_full_len = len(ctx_full_tail[0])
+                    full_streams = [ctx_full_tail[i] + reply_expanded[i] for i in range(6)]
 
-                full_tensor = torch.tensor(full_streams, dtype=torch.long, device=device)
-                full_audio = vocoder.generate(full_tensor.unsqueeze(0)).squeeze(0).numpy()
-                reply_audio = full_audio[ctx_full_len * HOP_SAMPLES :]
+                    full_tensor = torch.tensor(full_streams, dtype=torch.long, device=device)
+                    full_audio = vocoder.generate(full_tensor.unsqueeze(0)).squeeze(0).numpy()
+                    reply_audio = full_audio[ctx_full_len * HOP_SAMPLES :]
 
-                snapped = False
-                if snap_to_pause:
-                    snap = find_pause_snap_step(reply_audio, reply_durs_trimmed)
-                    if snap is not None:
-                        cut_step, cut_sample = snap
-                        reply_audio = reply_audio[:cut_sample]
-                        reply_dedup_trimmed = [s[:cut_step] for s in reply_dedup_trimmed]
-                        reply_durs_trimmed = reply_durs_trimmed[:cut_step]
-                        reply_expanded = expand_streams(reply_dedup_trimmed, reply_durs_trimmed)
-                        snapped = True
+                    snapped = False
+                    if snap_to_pause:
+                        snap = find_pause_snap_step(reply_audio, reply_durs_trimmed)
+                        if snap is not None:
+                            cut_step, cut_sample = snap
+                            reply_audio = reply_audio[:cut_sample]
+                            reply_dedup_trimmed = [s[:cut_step] for s in reply_dedup_trimmed]
+                            reply_durs_trimmed = reply_durs_trimmed[:cut_step]
+                            reply_expanded = expand_streams(reply_dedup_trimmed, reply_durs_trimmed)
+                            snapped = True
 
-                fade = min(240, len(reply_audio) // 8)
-                if fade > 0:
-                    reply_audio = reply_audio.copy()
-                    reply_audio[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
+                    fade = min(240, len(reply_audio) // 8)
+                    if fade > 0:
+                        reply_audio = reply_audio.copy()
+                        reply_audio[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)
 
-                out_wav.parent.mkdir(parents=True, exist_ok=True)
-                sf.write(out_wav, reply_audio, SAMPLE_RATE)
-                elapsed = time.time() - t1
-                dur_sec = len(reply_audio) / SAMPLE_RATE
-                _log(
-                    f"Vocoded {dur_sec:.2f}s reply ({len(reply_dedup_trimmed[0])} dedup steps, "
-                    f"snapped={snapped}) in {elapsed:.2f}s."
-                )
-                _send(
-                    {
-                        "ok": True,
-                        "cmd": "vocode",
-                        "duration_seconds": round(dur_sec, 3),
-                        "reply_dedup": reply_dedup_trimmed,
-                        "reply_full": reply_expanded,
-                        "snapped": snapped,
-                        "out_wav": str(out_wav),
-                        "elapsed_seconds": round(elapsed, 3),
-                    }
-                )
+                    out_wav.parent.mkdir(parents=True, exist_ok=True)
+                    sf.write(out_wav, reply_audio, SAMPLE_RATE)
+                    elapsed = time.time() - t1
+                    dur_sec = len(reply_audio) / SAMPLE_RATE
+                    _log(
+                        f"Vocoded {dur_sec:.2f}s reply ({len(reply_dedup_trimmed[0])} dedup steps, "
+                        f"snapped={snapped}) in {elapsed:.2f}s."
+                    )
+                    _send(
+                        {
+                            "ok": True,
+                            "cmd": "vocode",
+                            "duration_seconds": round(dur_sec, 3),
+                            "reply_dedup": reply_dedup_trimmed,
+                            "reply_full": reply_expanded,
+                            "snapped": snapped,
+                            "out_wav": str(out_wav),
+                            "elapsed_seconds": round(elapsed, 3),
+                        }
+                    )
 
-            else:
-                _send({"ok": False, "error": f"Unknown command: {cmd}"})
+                else:
+                    _send({"ok": False, "error": f"Unknown command: {cmd}"})
 
-        except Exception as exc:
-            _log(f"ERROR: {exc}")
-            _send({"ok": False, "error": str(exc)})
+            except Exception as exc:
+                _log(f"ERROR: {exc}")
+                _send({"ok": False, "error": str(exc)})
+    except KeyboardInterrupt:
+        pass
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        pass
