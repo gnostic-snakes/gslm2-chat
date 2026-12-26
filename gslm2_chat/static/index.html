@@ -478,6 +478,7 @@
       <span class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">BOOTING</span></span>
     </div>
     <div class="hdr-actions">
+      <button class="btn" id="newChatBtn" title="Start a new conversation">NEW</button>
       <button class="btn on" id="autoplayBtn" title="Auto-play AI responses">AUTOPLAY</button>
       <button class="btn" id="paramsBtn">PARAMS</button>
     </div>
@@ -688,6 +689,7 @@
   const retryBtn = $("retryBtn");
   const undoBtn = $("undoBtn");
   const resetBtn = $("resetBtn");
+  const newChatBtn = $("newChatBtn");
   const exportBtn = $("exportBtn");
   const autoplayBtn = $("autoplayBtn");
   const paramsBtn = $("paramsBtn");
@@ -978,6 +980,8 @@
     const hasTurns = st.turns && st.turns.length > 0;
     retryBtn.disabled = !st.ready || active || !hasTurns;
     undoBtn.disabled = !st.ready || active || !hasTurns;
+    newChatBtn.disabled = !st.ready || active || !hasTurns;
+    resetBtn.disabled = !st.ready || active;
     exportBtn.disabled = !st.has_conversation_wav;
     renderTurns(st.turns, autoplayNewest);
   }
@@ -1184,13 +1188,20 @@
     if (r.ok) applyStatus((await r.json()).status, false);
   };
 
-  resetBtn.onclick = async () => {
+  async function resetConversation() {
+    if (activeAudio) {
+      activeAudio.pause();
+      activeAudio.currentTime = 0;
+    }
+    showError("");
     const r = await fetch("/api/reset", { method: "POST" });
     if (r.ok) {
       channel.dataset.sig = "";
       applyStatus((await r.json()).status, false);
     }
-  };
+  }
+  resetBtn.onclick = resetConversation;
+  newChatBtn.onclick = resetConversation;
 
   exportBtn.onclick = () => {
     if (appStatus && appStatus.session_id) {
